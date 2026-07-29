@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from dossierdesk.app import DossierDeskApp
 from dossierdesk.commands import parse_command
 from dossierdesk.database import Database, Dossier, parse_reminder_days
 from dossierdesk.importers import export_xlsx, read_import_file
@@ -66,6 +67,13 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_reminder_days("-1,3")
 
+    def test_settings_persist_after_reopening_database(self) -> None:
+        database_path = Path(self.temp.name) / "test.db"
+        self.db.set_setting("start_with_windows", "1")
+        self.db.close()
+        self.db = Database(database_path)
+        self.assertEqual(self.db.get_setting("start_with_windows"), "1")
+
 
 class CommandTests(unittest.TestCase):
     def test_add_command(self) -> None:
@@ -98,6 +106,38 @@ class CommandTests(unittest.TestCase):
             "Paul, you have a dossier due today. Dossier number DS-104.",
         )
         self.assertIn("due in 7 days", reminder_message("Ana", "DS-105", 7))
+
+    def test_complete_add_command_inserts_dossier_immediately(self) -> None:
+        class VariableStub:
+            def __init__(self, value: str = "") -> None:
+                self.value = value
+
+            def get(self) -> str:
+                return self.value
+
+            def set(self, value: str) -> None:
+                self.value = value
+
+        with tempfile.TemporaryDirectory() as temp:
+            database = Database(Path(temp) / "command.db")
+            revealed: list[tuple[int, str]] = []
+            fake_app = type("FakeApp", (), {})()
+            fake_app.database = database
+            fake_app.command_var = VariableStub(
+                "add dossier DS-104 from City Hall expires 2026-08-15 "
+                "summary Building permit review examiner Ana"
+            )
+            fake_app.status_var = VariableStub()
+            fake_app.reveal_dossier = lambda dossier_id, message: revealed.append((dossier_id, message))
+
+            DossierDeskApp.run_command(fake_app)
+
+            saved = database.find_by_number("DS-104")
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved.summary, "Building permit review")
+            self.assertEqual(fake_app.command_var.get(), "")
+            self.assertEqual(revealed[0][0], saved.id)
+            database.close()
 
 
 class ImportTests(unittest.TestCase):

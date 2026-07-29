@@ -36,6 +36,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-build.txt
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
@@ -51,7 +52,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="0.2.0-dev"; fi
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="0.2.1-dev"; fi
           python scripts/build_release.py --platform "${{ matrix.platform }}" --version "$VERSION"
 
       - name: Upload native archive

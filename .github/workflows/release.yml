@@ -87,7 +87,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: >-
-          gh release create "$TAG" release/*
+          gh release create "$TAG" release/* --repo "$REPOSITORY"
           --title "Kristiee's Dossier Desk $TAG"
           --generate-notes

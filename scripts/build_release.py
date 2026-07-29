@@ -41,6 +41,7 @@ def project_version() -> str:
 
 
 def run_pyinstaller(target: str, dist_dir: Path, work_dir: Path) -> Path:
+    work_dir.mkdir(parents=True, exist_ok=True)
     data_separator = os.pathsep
     template = ROOT / "assets" / "Dossier_Import_Template.xlsx"
     icon = ROOT / "assets" / "DossierDesk.ico"

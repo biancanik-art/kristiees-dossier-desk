@@ -11,7 +11,7 @@ Repository slug: `kristiees-dossier-desk`
 1. Open the latest GitHub release and download the Windows ZIP.
 2. Extract the ZIP, then double-click `KristieesDossierDesk.exe`.
 3. Select **Add dossier**, or select **Import** to load an existing list.
-4. Open **Settings** and enable **Start Kristiee's Dossier Desk when I sign in to Windows**.
+4. Open **Settings**, enable **Start Kristiee's Dossier Desk when I sign in to Windows**, and select **Save settings**.
 5. Leave the app running in the notification area so deadline alerts remain active.
 
 The release is self-contained and does not require Python or an internet connection. Personal builds are not digitally code-signed, so Windows may display **Unknown publisher** or a SmartScreen warning on first launch.
@@ -67,6 +67,8 @@ The command box uses a deterministic local parser rather than a cloud AI. Exampl
 - `show due in 14 days`
 - `mark DS-104 complete`
 - `remind DS-104 at 14:30`
+
+Running a complete `add dossier ...` command saves the dossier immediately, switches the list to **All**, and selects the new row. Use the green **Add dossier** button when you prefer to fill in and review a form before saving.
 
 English commands and a small set of Romanian command words and spreadsheet headings are recognized.
 

@@ -43,6 +43,16 @@ def resource_path(relative: str) -> Path:
     return root / relative
 
 
+def fit_dialog_to_content(window: tk.Toplevel, minimum_width: int, minimum_height: int) -> None:
+    """Size a dialog for the active Tk/DPI scale while keeping it on-screen."""
+    window.update_idletasks()
+    available_width = max(320, window.winfo_screenwidth() - 80)
+    available_height = max(420, window.winfo_screenheight() - 80)
+    width = min(max(minimum_width, window.winfo_reqwidth()), available_width)
+    height = min(max(minimum_height, window.winfo_reqheight()), available_height)
+    window.geometry(f"{width}x{height}")
+
+
 def set_start_with_windows(enabled: bool) -> None:
     if sys.platform != "win32":
         return
@@ -98,15 +108,16 @@ class DossierDialog(tk.Toplevel):
         master: "DossierDeskApp",
         database: Database,
         dossier: Dossier | None = None,
-        on_saved: Callable[[], None] | None = None,
+        on_saved: Callable[[int], None] | None = None,
     ) -> None:
         super().__init__(master)
         self.database = database
         self.dossier = dossier
         self.on_saved = on_saved
         self.title("Edit dossier" if dossier and dossier.id else "Add dossier")
-        self.geometry("610x610")
-        self.resizable(False, False)
+        self.geometry("640x700")
+        self.minsize(610, 640)
+        self.resizable(True, True)
         self.configure(bg=COLORS["background"])
         self.transient(master)
         self.grab_set()
@@ -176,11 +187,17 @@ class DossierDialog(tk.Toplevel):
         status = ttk.Combobox(body, textvariable=self.variables["status"], values=["Open", "Completed"], state="readonly", width=20)
         status.grid(row=10, column=0, sticky="ew", padx=(0, 8))
 
-        actions = tk.Frame(body, bg=COLORS["surface"])
-        actions.grid(row=11, column=0, columnspan=2, sticky="e", pady=(22, 0))
+        # Keep primary actions outside the expanding form. At 125%/150% Windows
+        # display scaling, putting these in the fixed-height body hid them below
+        # the bottom of the window and made the form impossible to submit.
+        actions = tk.Frame(self, bg=COLORS["surface"], padx=24, pady=16)
+        actions.pack(side="bottom", fill="x", padx=18, pady=(0, 18), before=body)
         ttk.Button(actions, text="Cancel", style="Secondary.TButton", command=self.destroy).pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Save dossier", style="Accent.TButton", command=self._save).pack(side="left")
+        self.save_button = ttk.Button(actions, text="Save dossier", style="Accent.TButton", command=self._save)
+        self.save_button.pack(side="right")
         self.bind("<Control-Return>", lambda _event: self._save())
+        self.bind("<Escape>", lambda _event: self.destroy())
+        fit_dialog_to_content(self, 640, 700)
         self.after(50, lambda: self.focus_force())
 
     def _field(self, parent: tk.Frame, label: str, key: str, row: int, column: int, columnspan: int = 1) -> None:
@@ -211,14 +228,15 @@ class DossierDialog(tk.Toplevel):
             )
             if dossier.id:
                 self.database.update_dossier(dossier)
+                saved_id = dossier.id
             else:
-                self.database.add_dossier(dossier)
+                saved_id = self.database.add_dossier(dossier)
         except (ValueError, sqlite3.IntegrityError) as exc:
             message = "That dossier number already exists." if isinstance(exc, sqlite3.IntegrityError) else str(exc)
             messagebox.showerror("Cannot save dossier", message, parent=self)
             return
         if self.on_saved:
-            self.on_saved()
+            self.on_saved(saved_id)
         self.destroy()
 
 
@@ -227,8 +245,9 @@ class SettingsDialog(tk.Toplevel):
         super().__init__(master)
         self.database = database
         self.title("Settings")
-        self.geometry("520x430")
-        self.resizable(False, False)
+        self.geometry("560x500")
+        self.minsize(520, 460)
+        self.resizable(True, True)
         self.configure(bg=COLORS["background"])
         self.transient(master)
         self.grab_set()
@@ -269,10 +288,15 @@ class SettingsDialog(tk.Toplevel):
             text="Reminder checks happen locally every 30 seconds while the app is running.\nNo dossier data, speech, or usage information is uploaded.",
             justify="left", bg="white", fg=COLORS["muted"], font=("Segoe UI", 9),
         ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(16, 8))
-        actions = tk.Frame(body, bg="white")
-        actions.grid(row=7, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        # Reserve this footer before the body so Save stays visible at every DPI.
+        actions = tk.Frame(self, bg="white", padx=24, pady=16)
+        actions.pack(side="bottom", fill="x", padx=18, pady=(0, 18), before=body)
         ttk.Button(actions, text="Cancel", style="Secondary.TButton", command=self.destroy).pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Save settings", style="Accent.TButton", command=self._save).pack(side="left")
+        self.save_button = ttk.Button(actions, text="Save settings", style="Accent.TButton", command=self._save)
+        self.save_button.pack(side="right")
+        self.bind("<Control-Return>", lambda _event: self._save())
+        self.bind("<Escape>", lambda _event: self.destroy())
+        fit_dialog_to_content(self, 560, 500)
 
     def _save(self) -> None:
         try:
@@ -605,13 +629,40 @@ class DossierDeskApp(tk.Tk):
         selection = self.tree.selection()
         return int(selection[0]) if selection else None
 
+    def reveal_dossier(self, dossier_id: int, message: str = "") -> None:
+        """Clear hidden filters, refresh, and select a dossier that was just saved."""
+        if self.search_var.get():
+            self.search_var.set("")
+        if self._search_after:
+            self.after_cancel(self._search_after)
+            self._search_after = None
+        self.filter_var.set("All")
+        self.refresh()
+        item_id = str(dossier_id)
+        if self.tree.exists(item_id):
+            self.tree.selection_set(item_id)
+            self.tree.focus(item_id)
+            self.tree.see(item_id)
+        if message:
+            self.status_var.set(message)
+
     def add_dossier(self, preset: Dossier | None = None) -> None:
-        DossierDialog(self, self.database, preset, self.refresh)
+        DossierDialog(
+            self,
+            self.database,
+            preset,
+            lambda dossier_id: self.reveal_dossier(dossier_id, "Dossier saved and selected in the list."),
+        )
 
     def edit_dossier(self, dossier_id: int) -> None:
         dossier = self.database.get_dossier(dossier_id)
         if dossier:
-            DossierDialog(self, self.database, dossier, self.refresh)
+            DossierDialog(
+                self,
+                self.database,
+                dossier,
+                lambda saved_id: self.reveal_dossier(saved_id, "Dossier changes saved."),
+            )
 
     def edit_selected(self) -> None:
         dossier_id = self.selected_id()
@@ -738,8 +789,18 @@ class DossierDeskApp(tk.Tk):
             self.set_filter(action.value)
             self.command_var.set("")
         elif action.kind == "add" and action.dossier:
+            try:
+                dossier_id = self.database.add_dossier(action.dossier)
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                message = "That dossier number already exists." if isinstance(exc, sqlite3.IntegrityError) else str(exc)
+                self.status_var.set(f"No dossier added: {message}")
+                messagebox.showerror("Cannot add dossier", message, parent=self)
+                return
             self.command_var.set("")
-            self.add_dossier(action.dossier)
+            self.reveal_dossier(
+                dossier_id,
+                f"Added dossier {action.dossier.dossier_no}. It is selected in the list.",
+            )
         elif action.kind in {"complete", "remind"}:
             dossier = self.database.find_by_number(action.dossier_no)
             if not dossier:
